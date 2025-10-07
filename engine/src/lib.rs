@@ -1,15 +1,59 @@
-use std::sync::Arc;
+use std::{cell::UnsafeCell, marker::PhantomData, sync::Arc};
 
-pub struct Tensor(Arc<TensorImpl>);
-
-pub struct TensorImpl {
-    pub buffer: Buffer,
-    pub dtype: DType,
-    pub layout: Layout,
+#[derive(Debug, thiserror::Error)]
+pub enum TensorError {
+    #[error("Invalid number of dimensions: {0}")]
+    InvalidDims(usize),
+    #[error("Shape mismatch")]
+    ShapeMismatch,
+    #[error("Shape overflow")]
+    ShapeOverflow,
 }
 
-pub struct Buffer {
-    pub data: Vec<u8>,
+pub struct Tensor<D: DType> {
+    layout: Layout,
+    storage: Arc<UnsafeCell<Storage<D>>>,
+    dtype: PhantomData<D>,
+}
+
+pub enum Storage<D: DType> {
+    Cpu(CpuStorage<D>),
+    // Metal(MetalStorage<D>),
+}
+
+pub struct CpuStorage<D: DType> {
+    data: Vec<D>,
+}
+
+// pub struct MetalStorage<D: DType> {
+//     // MTLBuffer
+//     dtype: PhantomData<D>,
+// }
+
+pub trait DType {}
+
+impl DType for f32 {}
+
+impl DType for i32 {}
+
+fn num_elements(shape: &[usize]) -> Result<usize, TensorError> {
+    shape.iter().try_fold(1usize, |acc, &d| {
+        acc.checked_mul(d).ok_or(TensorError::ShapeOverflow)
+    })
+}
+
+impl<D: DType> Tensor<D> {
+    pub fn from_vec(array: Vec<D>, shape: Vec<usize>) -> Result<Self, TensorError> {
+        if array.len() != num_elements(&shape)? {
+            return Err(TensorError::ShapeMismatch);
+        }
+
+        Ok(Self {
+            storage: Arc::new(UnsafeCell::new(Storage::Cpu(CpuStorage { data: array }))),
+            layout: Layout::from(shape),
+            dtype: PhantomData,
+        })
+    }
 }
 
 pub struct Layout {
@@ -17,6 +61,35 @@ pub struct Layout {
     pub strides: Vec<usize>,
 }
 
-pub enum DType {
-    F32,
+impl From<Vec<usize>> for Layout {
+    fn from(shape: Vec<usize>) -> Self {
+        let mut strides = vec![1; shape.len()];
+        for i in (0..shape.len() - 1).rev() {
+            strides[i] = strides[i + 1] * shape[i + 1];
+        }
+        Self { shape, strides }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Layout, Tensor};
+    use anyhow::Result;
+
+    #[test]
+    fn test_layout_from_shape() {
+        let layout = Layout::from(vec![2, 3, 4]);
+        assert_eq!(layout.shape, vec![2, 3, 4]);
+        assert_eq!(layout.strides, vec![12, 4, 1]);
+    }
+
+    #[test]
+    fn test_create_tensor() -> Result<()> {
+        let t = Tensor::from_vec(vec![1, 2, 3, 4, 5, 6], vec![2, 3])?;
+        assert_eq!(t.layout.shape, vec![2, 3]);
+        assert_eq!(t.layout.strides, vec![3, 1]);
+        let t_mismatch = Tensor::from_vec(vec![1, 2, 3, 4, 5], vec![2, 3]);
+        assert!(matches!(t_mismatch, Err(crate::TensorError::ShapeMismatch)));
+        Ok(())
+    }
 }
