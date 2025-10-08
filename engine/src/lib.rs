@@ -1,13 +1,20 @@
-use std::{cell::UnsafeCell, marker::PhantomData, sync::Arc};
+use std::{cell::UnsafeCell, fmt::Display, marker::PhantomData, sync::Arc};
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum TensorError {
-    #[error("Invalid number of dimensions: {0}")]
     InvalidDims(usize),
-    #[error("Shape mismatch")]
     ShapeMismatch,
-    #[error("Shape overflow")]
     ShapeOverflow,
+}
+
+impl Display for TensorError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TensorError::InvalidDims(d) => write!(f, "Invalid number of dimensions: {}", d),
+            TensorError::ShapeMismatch => write!(f, "Shape mismatch"),
+            TensorError::ShapeOverflow => write!(f, "Shape overflow"),
+        }
+    }
 }
 
 pub struct Tensor<D: DType> {
@@ -74,7 +81,6 @@ impl From<Vec<usize>> for Layout {
 #[cfg(test)]
 mod tests {
     use crate::{Layout, Tensor};
-    use anyhow::Result;
 
     #[test]
     fn test_layout_from_shape() {
@@ -84,12 +90,12 @@ mod tests {
     }
 
     #[test]
-    fn test_create_tensor() -> Result<()> {
-        let t = Tensor::from_vec(vec![1, 2, 3, 4, 5, 6], vec![2, 3])?;
+    fn test_create_tensor() {
+        let t =
+            Tensor::from_vec(vec![1, 2, 3, 4, 5, 6], vec![2, 3]).expect("Failed to create tensor");
         assert_eq!(t.layout.shape, vec![2, 3]);
         assert_eq!(t.layout.strides, vec![3, 1]);
         let t_mismatch = Tensor::from_vec(vec![1, 2, 3, 4, 5], vec![2, 3]);
         assert!(matches!(t_mismatch, Err(crate::TensorError::ShapeMismatch)));
-        Ok(())
     }
 }
