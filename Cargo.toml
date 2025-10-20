@@ -1,0 +1,6 @@
+[workspace]
+members = ["engine", "gpt2", "server"]
+resolver = "2"
+
+[workspace.dependencies]
+tokio = "1"
