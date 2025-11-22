@@ -1,3 +1,4 @@
+use engine::nn::{LayerNorm, Linear};
 use engine::{Tensor, TensorError};
 use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
@@ -57,24 +58,33 @@ pub struct Gpt2Config {
     pub n_embed: usize,
 }
 
-struct LayerNorm {
-    weight: Tensor<f32>,
-    bias: Option<Tensor<f32>>,
-    eps: f32,
-}
-
-struct Linear {
-    weight: Tensor<f32>,
-    bias: Option<Tensor<f32>>,
-}
-
 struct Block {
-    // Placeholder for block parameters
+    ln_1: LayerNorm,
+    attn: (), // Attention module placeholder
+    ln_2: LayerNorm,
+    mlp: (), // MLP module placeholder
 }
 
 impl Block {
     pub fn new(config: Gpt2Config) -> Self {
-        Self {}
+        Self {
+            ln_1: LayerNorm {
+                weight: Tensor::from_vec(vec![], vec![]).unwrap(),
+                bias: None,
+                eps: 1e-5,
+            },
+            attn: (),
+            ln_2: LayerNorm {
+                weight: Tensor::from_vec(vec![], vec![]).unwrap(),
+                bias: None,
+                eps: 1e-5,
+            },
+            mlp: (),
+        }
+    }
+
+    pub fn forward(&self, input: &Tensor<f32>) -> Tensor<f32> {
+        todo!("Block forward pass not implemented")
     }
 }
 
@@ -105,6 +115,10 @@ struct MetadataDeserHelper {
 struct Metadata {
     tensors: Vec<TensorInfo>,
     index_map: HashMap<String, usize>,
+}
+
+impl Metadata {
+    pub fn get_tensor_data() {}
 }
 
 impl From<MetadataDeserHelper> for Metadata {
@@ -160,13 +174,7 @@ async fn load_weights(filename: &str) -> Result<Gpt2, Gpt2Error> {
         std::str::from_utf8(&header_buf).map_err(|_| Gpt2Error::InvalidSafetensorsHeader)?;
     let metadata: Metadata = serde_json::from_str(header_str)?;
 
-    let config = Gpt2Config {
-        block_size: 0,
-        vocab_size: 0,
-        n_layer: 0,
-        n_head: 0,
-        n_embed: 0,
-    };
+    let config = load_config().await?;
     Ok(Gpt2 {
         config,
         wte: Tensor::from_vec(vec![], vec![])?,
@@ -177,6 +185,9 @@ async fn load_weights(filename: &str) -> Result<Gpt2, Gpt2Error> {
             bias: None,
             eps: 1e-5,
         },
-        lm_head: Linear,
+        lm_head: Linear {
+            weight: Tensor::from_vec(vec![], vec![])?,
+            bias: None,
+        },
     })
 }
