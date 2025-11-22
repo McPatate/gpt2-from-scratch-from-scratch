@@ -1,4 +1,6 @@
-use std::{cell::UnsafeCell, fmt::Display, marker::PhantomData, sync::Arc};
+use std::{cell::UnsafeCell, fmt::Display, marker::PhantomData, ops::Add, sync::Arc};
+
+pub mod nn;
 
 #[derive(Debug)]
 pub enum TensorError {
@@ -21,6 +23,14 @@ pub struct Tensor<D: DType> {
     layout: Layout,
     storage: Arc<UnsafeCell<Storage<D>>>,
     dtype: PhantomData<D>,
+}
+
+impl Add for Tensor<f32> {
+    type Output = Result<Self, TensorError>;
+
+    fn add(self, rhs: Self) -> Self::Output {
+        self.try_add(&rhs)
+    }
 }
 
 pub enum Storage<D: DType> {
@@ -61,11 +71,58 @@ impl<D: DType> Tensor<D> {
             dtype: PhantomData,
         })
     }
+
+    /// SAFETY: The caller must ensure that the length of `array` matches the number of elements
+    pub(crate) fn from_vec_unchecked(array: Vec<D>, shape: Vec<usize>) -> Self {
+        Self {
+            storage: Arc::new(UnsafeCell::new(Storage::Cpu(CpuStorage { data: array }))),
+            layout: Layout::from(shape),
+            dtype: PhantomData,
+        }
+    }
+
+    pub fn data_slice(&self) -> &[D] {
+        // SAFETY: read-only access through &self
+        match unsafe { &*self.storage.get() } {
+            Storage::Cpu(cpu_storage) => &cpu_storage.data,
+            // Storage::Metal(_) => unimplemented!("Metal storage slice not implemented"),
+        }
+    }
+
+    pub fn try_add(&self, rhs: &Self) -> Result<Self, TensorError>
+    where
+        D: Copy + Add<Output = D>,
+    {
+        if self.layout.shape != rhs.layout.shape {
+            return Err(TensorError::ShapeMismatch);
+        }
+
+        let sa = self.data_slice();
+        let sb = rhs.data_slice();
+
+        debug_assert_eq!(sa.len(), sb.len());
+
+        let len = sa.len();
+        let mut out = Vec::with_capacity(len);
+        for i in 0..len {
+            out.push(sa[i] + sb[i]);
+        }
+
+        Tensor::from_vec(out, self.layout.shape.clone())
+    }
+
+    pub fn brodcast_add() -> Result<Self, TensorError>
+    where
+        D: Copy + Add<Output = D>,
+    {
+        todo!("Broadcast add not implemented")
+    }
 }
 
 pub struct Layout {
     pub shape: Vec<usize>,
     pub strides: Vec<usize>,
+    pub offset: usize,
 }
 
 impl From<Vec<usize>> for Layout {
@@ -74,7 +131,11 @@ impl From<Vec<usize>> for Layout {
         for i in (0..shape.len() - 1).rev() {
             strides[i] = strides[i + 1] * shape[i + 1];
         }
-        Self { shape, strides }
+        Self {
+            shape,
+            strides,
+            offset: 0,
+        }
     }
 }
 
